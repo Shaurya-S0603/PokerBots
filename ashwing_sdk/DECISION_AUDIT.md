@@ -52,3 +52,30 @@ the shared adapter. The archived Monarch import requires a missing
 `archives/monarch/training/competition-policy.json`. No substitute profile
 was used. These simulations do not measure historical Chipzen net chips
 or tournament placements.
+
+## Results against d63e699
+
+The original 58 SDK tests passed. With the audit suite, 69 tests passed,
+along with four Chipzen conformance checks each for V3 and V4.
+
+Both V3 and V4 had 448 matched comparisons per version on the development
+split (128 per heads-up opponent and 192 three-handed). Neither changed
+an action. The same deals were used across versions. Three-handed pots of
+at least 100 BB produced one final call losing 1,000 chips and two final
+raises gaining 2,613 chips combined per version. Three hands are insufficient
+to infer a sizing or calling leak.
+
+In V4 holdout seed 20271262, seat 0 against Bluff-heavy barreling, the
+baseline called 201 into a final 690-chip pot and split it. The candidate
+folded and lost the 144 already committed. That case is preserved in the
+tests. Keep these seeds as regression data and use fresh opponents and seeds
+for any future tuning or promotion decision.
+
+| V4 holdout | Matched hands | Changed | Candidate minus baseline (BB/100) | Paired bootstrap 95% interval |
+|---|---:|---:|---:|---:|
+| Frequent overbetting | 512 | 0 | 0 | [0, 0] |
+| Bluff-heavy barreling | 512 | 1 | -2.81 | [-8.44, 0] |
+
+The baseline faced a price and chose 104 calls and 17 raises on the river.
+A single switch drove the entire observed difference. There is no repeatable
+gain to justify changing the deployed policy.

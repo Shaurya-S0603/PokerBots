@@ -106,3 +106,12 @@ def test_multiway_unchanged_and_no_double_counting():
     hand = dict(events=[dict(played=a, ranges=rows) for a in ('raise', 'call')])
     assert river_metrics([hand]) == {
         'raise': dict(count=1, low=30, high=30), 'call': dict(count=1, low=20, high=20)}
+
+
+def test_holdout_split_pot_counterexample():
+    # Record the observed downside without changing either policy to fit the deal.
+    args = (20271262, 0, load_strategy('Ashwing_V4'), ('Bluff-heavy barreling',))
+    base, trial = (play(*args, flag) for flag in (False, True))
+    assert base['events'][-1]['played'] == 'call'
+    assert trial['events'][-1]['played'] == 'fold'
+    assert (base['net'], trial['net']) == (0, -144)
