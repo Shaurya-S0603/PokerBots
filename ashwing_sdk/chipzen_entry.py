@@ -16,6 +16,7 @@ from pokerbots_sdk.ashwing_policy import decide as ashwing_decide
 from pokerbots_sdk.ashwing_v3 import decide as ashwing_v3_decide
 from pokerbots_sdk.equity_policy import EquityProfile, equity_bot
 from pokerbots_sdk.hive_policy import adaptive_river_value_pressure, hive_mind
+from pokerbots_sdk.call_price import call_price
 from pokerbots_sdk.model import LineAction, OpponentBet, PublicAction
 from pokerbots_sdk.v4_equity import PublicPlayer
 from pokerbots_sdk.v4_history import PublicHistory
@@ -144,6 +145,9 @@ class CompetitionBot(Bot):
       raise ValueError("This policy requires two Hold’em hole cards")
     view = observation(state, self.big_blind)
     action, target = self.choose(view)
+    if os.getenv("ASHWING_AUDIT") == "1" and view.legal["call_amount"]:
+      logging.info("decision %s", json.dumps(dict(street=state.phase, action=action,
+        target=target, price=call_price(view), seats=len(view.stacks))))
     validate_decision(view, action, target)
     if action == "raise":
       return Action.raise_to(target)
