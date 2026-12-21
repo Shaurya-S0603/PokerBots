@@ -8,6 +8,10 @@ The deployed policy is **Ashwing V4 (guarded)**. It keeps the tested v3 base and
 
 The final local holdout covered 3,168 matches across 648 seed blocks. V4 won 101/192 directly against v3; improvement over released v2 and six-player fields remains uncertain. The deployed policy is the reviewed guarded candidate, not the broader experimental variants.
 
+## Research and development
+
+Follow the [Ashwing project instructions](AGENTS.md) for AshWrath skill selection, historical Chipzen analysis, paired validation and release approval. Preserve v3 and v4 as baselines.
+
 ## Run locally
 
 From the repository root:

@@ -1,5 +1,7 @@
 # Ashwing Poker roadmap
 
+Apply the [AshWrath research and approval rules](AGENTS.md) to every item. Include v3 and guarded v4 in all candidate comparisons. Treat the earlier v2 comparison as supplementary.
+
 ## Short-stack decisions
 
 Retest the 5-BB weakness against research v2 on fresh deals. Separate blind completions, small raises, and effective all-ins so the comparison shows which decisions improve. Recheck the released policy’s rising-blind performance before promoting a candidate.
