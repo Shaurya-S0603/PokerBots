@@ -6,6 +6,7 @@ from secrets import randbits
 from time import monotonic
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from arena import BotArena, apply_decision, observe
 from ashwing_policy import decide
@@ -638,18 +639,23 @@ def _render_dealing():
 
 def _render_menu():
   with st.container(key="room_lobby"):
-    st.markdown(
-      '<h1 class="ashwing-title"><span class="ashwing-title__crest">'
-      '<span class="ashwing-title__wing ashwing-title__wing--left" aria-hidden="true"></span>'
-      f'<span class="ashwing-title__name">{APP_NAME}</span>'
-      '<span class="ashwing-title__wing ashwing-title__wing--right" aria-hidden="true"></span>'
-      '<span class="ashwing-title__tail" aria-hidden="true"></span></span></h1>',
-      unsafe_allow_html=True,
-    )
-    st.caption("No-Limit Texas Hold’em · Ashwing V4")
+    _masthead()
+    intro, preview = st.columns([5, 7], gap="large", vertical_alignment="center")
+    with intro:
+      st.markdown(
+        '<div class="lobby-intro"><p class="lobby-eyebrow">NO-LIMIT TEXAS HOLD’EM</p>'
+        '<h1 class="lobby-title">Play the<br><em>unexpected.</em></h1>'
+        '<p class="lobby-description">Challenge Ashwing V4 or bring your friends to the table.</p>'
+        '<div class="lobby-meta"><span class="lobby-dot"></span> Ashwing V4 · AI or local play</div></div>',
+        unsafe_allow_html=True,
+      )
+    with preview:
+      scene = (ROOT / "ui" / "lobby_scene.html").read_text(encoding="utf-8")
+      components.html(scene.replace("__REDUCED_MOTION__", str(st.session_state.reduced_motion).lower()), height=400)
+    st.markdown('<h2 class="lobby-section">Choose your table</h2>', unsafe_allow_html=True)
     st.markdown(f'<style>.st-key-mode_ashwing button::before {{ background-image: '
       f'url("data:image/webp;base64,{AVATAR_DATA}"); }}</style>', unsafe_allow_html=True)
-    play, local = st.columns(2, gap="small")
+    play, local = st.columns([3, 2], gap="medium")
     if play.button("Play Ashwing", key="mode_ashwing", use_container_width=True):
       st.session_state.update(setup_mode=ASHWING, screen="setup")
       st.rerun()

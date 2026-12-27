@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;color:#f5e6d8;font:12px system-ui;background:transparent}
+#stage{height:100%;position:relative;overflow:hidden;border:1px solid #69404e;border-radius:20px;background:radial-gradient(ellipse at 65% 30%,#542139,#201323 55%,#110b13)}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#fallback{position:absolute;inset:0;display:grid;place-items:center;perspective:700px}
+.felt{transform:rotateX(55deg) rotateZ(-18deg);width:78%;height:58%;border:14px solid #562735;border-radius:48%;background:radial-gradient(#327a59,#183d32);box-shadow:0 0 0 2px #ceb16e,0 30px 60px #0009,inset 0 0 0 2px #cdb77a;display:flex;align-items:center;justify-content:center;gap:10px}
+.card{background:#fff1dc;border-radius:7px;width:55px;height:78px;color:#521928;font: bold 30px Georgia;display:grid;place-items:center;box-shadow:3px 5px 8px #0a0809a0;transform:rotateX(-20deg)}
+#tag{position:absolute;left:18px;bottom:15px;color:#efd4b2;font-size:10px;letter-spacing:.14em;text-transform:uppercase;pointer-events:none}
+#stage.ready #fallback{visibility:hidden}
+</style></head><body>
+<div id="stage" role="img" aria-label="Illustration of a green poker table, two sample aces and stacks of chips">
+<div id="fallback"><div class="felt"><span class="card">A♠</span><span class="card" style="color:#a92d46">A♥</span></div></div>
+<div id="tag">Table preview · Texas Hold’em</div></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O" crossorigin="anonymous"></script>
+<script>
+(() => {
+if(!window.THREE) return;
+const host=document.getElementById('stage');
+try {
+const T=THREE, scene=new T.Scene(), renderer=new T.WebGLRenderer({alpha:true,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7)); renderer.toneMapping=T.ACESFilmicToneMapping; renderer.toneMappingExposure=1.2;
+host.prepend(renderer.domElement);
+const camera=new T.PerspectiveCamera(38,1,.1,100);
+const material=(color,roughness=.48,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness});
+const gold=material(0xcaa45d,.27,.85), red=material(0x731c35,.43,.12), felt=material(0x225b42,.95), dark=material(0x241326,.65);
+const group=new T.Group(); scene.add(group);
+function mesh(geo,mat,x,y,z,parent=group){const m=new T.Mesh(geo,mat);m.position.set(x,y,z);parent.add(m);return m;}
+function oval(r,h,y,mat){let m=mesh(new T.CylinderGeometry(r,r,h,96),mat,0,y,0);m.scale.x=1.6;return m;}
+oval(2.28,.28,0,dark);oval(2.23,.18,.20,red);oval(2.07,.045,.31,gold);oval(2.02,.04,.35,felt);
+let ring=mesh(new T.TorusGeometry(1.88,.012,8,96),gold,0,.378,0);ring.rotation.x=Math.PI/2;ring.scale.x=1.6;
+function card(rank,suit,x,z,angle){
+ const c=document.createElement('canvas');c.width=256;c.height=360;const ctx=c.getContext('2d');
+ ctx.fillStyle='#f5e9d6';ctx.fillRect(0,0,256,360);ctx.strokeStyle='#c8a978';ctx.lineWidth=3;ctx.strokeRect(10,10,236,340);
+ ctx.fillStyle=suit==='♥'?'#a12d48':'#2a172b';ctx.font='bold 54px Georgia';ctx.fillText(rank,22,63);ctx.font='40px Georgia';ctx.fillText(suit,23,108);ctx.textAlign='center';ctx.font='140px Georgia';ctx.fillText(suit,128,235);
+ ctx.save();ctx.translate(238,340);ctx.rotate(Math.PI);ctx.textAlign='left';ctx.font='bold 54px Georgia';ctx.fillText(rank,0,42);ctx.restore();
+ let tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;
+ let card=new T.Group();group.add(card);card.position.set(x,.42,z);card.rotation.y=angle;
+ mesh(new T.BoxGeometry(.86,.035,1.21),material(0xe8d8c4),0,0,0,card);
+ const face=mesh(new T.PlaneGeometry(.85,1.20),new T.MeshStandardMaterial({map:tex,roughness:.68}),0,.019,0,card);face.rotation.x=-Math.PI/2;return card;
+}
+const cards=[card('A','♠',-.55,.05,.17),card('A','♥',.45,.16,-.16)];
+function stack(x,z,count,color){for(let i=0;i<count;i++){const y=.40+i*.074;mesh(new T.CylinderGeometry(.19,.19,.065,40),material(color,.39,.15),x,y,z);let r=mesh(new T.TorusGeometry(.148,.012,8,32),gold,x,y+.034,z);r.rotation.x=Math.PI/2;}}
+stack(-2,0,7,0x9a294c);stack(-1.58,.27,4,0x3d233e);stack(1.7,.52,5,0x225c43);stack(2.1,.12,8,0x9b3048);
+ // Original floating-point equirectangular environment with HDR studio softboxes.
+const w=256,h=128,data=new Float32Array(w*h*4);
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){let u=x/w,v=y/h,i=(y*w+x)*4;const a=9*Math.exp(-((u-.27)**2/.007+(v-.28)**2/.018)), b=5*Math.exp(-((u-.73)**2/.014+(v-.39)**2/.012));data.set([.12+a+b*.66,.07+a*.77+b*.45,.11+a*.55+b,1],i);}
+const hdri=new T.DataTexture(data,w,h,T.RGBAFormat,T.FloatType);hdri.mapping=T.EquirectangularReflectionMapping;hdri.needsUpdate=true;
+const pmrem=new T.PMREMGenerator(renderer);const env=pmrem.fromEquirectangular(hdri);scene.environment=env.texture;hdri.dispose();pmrem.dispose();
+scene.add(new T.HemisphereLight(0xffe2c5,0x3e204a,1.65));const lamp=new T.DirectionalLight(0xffb9a1,2.4);lamp.position.set(-3,6,4);scene.add(lamp);
+const rim=new T.DirectionalLight(0xd1a2ef,1.5);rim.position.set(4,3,-5);scene.add(rim);
+const media=matchMedia('(prefers-reduced-motion: reduce)');const reduced=()=>media.matches||'__REDUCED_MOTION__'==='true';
+function resize(){let w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w/h<1.05?48:30;camera.updateProjectionMatrix();}
+let observer=new ResizeObserver(resize);observer.observe(host);resize();
+let px=0,py=0;host.addEventListener('pointermove',e=>{let r=host.getBoundingClientRect();px=(e.clientX-r.left)/r.width-.5;py=(e.clientY-r.top)/r.height-.5;});host.addEventListener('pointerleave',()=>{px=py=0});
+function scroll(){try{let r=frameElement.getBoundingClientRect();return Math.max(-1,Math.min(1,(innerHeight/2+r.top-parent.innerHeight*.58)/parent.innerHeight));}catch{return 0;}}
+let frame=0,alive=true,visible=true,last = "";const visibility=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting});visibility.observe(host);
+function tick(){if(!alive)return;frame=requestAnimationFrame(tick);if(!visible||document.hidden)return;const p=reduced()?0:scroll();const signature=[p,reduced()?0:px,reduced()?0:py,host.clientWidth,host.clientHeight].join(",");if(signature===last)return;last=signature;group.rotation.y=-.18+p*.7+(reduced()?0:px*.32);camera.position.set(5.6+p*1.6,5.8+(reduced()?0:py*.6),8.4);camera.lookAt(0,.1,0);renderer.render(scene,camera);host.classList.add('ready');}
+tick();window.addEventListener('pagehide',()=>{alive=false;cancelAnimationFrame(frame);observer.disconnect();visibility.disconnect();scene.traverse(o=>{o.geometry?.dispose();if(o.material){o.material.map?.dispose();o.material.dispose();}});env.dispose();renderer.dispose();},{once:true});
+renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();alive=false;cancelAnimationFrame(frame);renderer.domElement.remove();host.classList.remove('ready');});
+}catch(e){host.querySelector('canvas')?.remove();host.classList.remove('ready');console.warn('Ashwing preview unavailable',e);}
+})();
+</script></body></html>
