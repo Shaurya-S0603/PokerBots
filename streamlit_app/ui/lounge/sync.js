@@ -1,17 +1,33 @@
 const $=id=>document.getElementById(id)
 const send=(type,data={})=>parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...data},'*')
 const fmt=n=>n.toLocaleString('en-US')
-let room,state,end,locked=false
+let room,state,end,locked=false,booted=false,lastHeight=0
+function painted(){
+ document.body.classList.add('painted')
+ controls()
+}
+function measure(){
+ const height=Math.ceil(document.querySelector('main').getBoundingClientRect().height)
+ if(height>0&&height!==lastHeight){lastHeight=height;send('setFrameHeight',{height})}
+}
 function fallback(){
  room=null;$('flat').hidden=false;$('scene').hidden=true
  if(state)layout()
+ painted()
 }
-try{room=createRoom($('scene'),fallback)}catch(e){console.warn('Using compact table',e);fallback()}
+function boot(){
+ try{
+   room=createRoom($('scene'),fallback,painted)
+   room.set(state)
+   layout()
+ }catch(e){console.warn('Using compact table',e);fallback()}
+}
 function place(el,x,y){el.style.left=x+'%';el.style.top=y+'%'}
+const tags=[]
 function layout(){
  if(!state)return
  const n=state.players.length,mobile=$('view').clientWidth<=650
- if(!room){
+ if(!room&&booted){
    $('flat').replaceChildren()
    for(const cards of [state.board,state.players[0].out?[]:state.players[0].cards]){
      const row=document.createElement('div')
@@ -23,18 +39,23 @@ function layout(){
      $('flat').append(row)
    }
  }
- document.querySelectorAll('.tag').forEach(e=>e.remove())
+ while(tags.length>n)tags.pop().remove()
  state.players.forEach((p,i)=>{
-   const tag=document.createElement('div')
+   if(!tags[i]){
+     const el=document.createElement('div')
+     el.append(document.createElement('b'),document.createElement('span'))
+     $('hud').append(el)
+     tags.push(el)
+   }
+   const tag=tags[i]
+   tag.querySelector('small')?.remove()
    tag.className='tag'+(state.active===p.id?' hot':'')+(p.out?' dim':'')
-   const name=document.createElement('b'),chips=document.createElement('span')
+   const [name,chips]=tag.children
    name.textContent=(state.dealer===p.id?'Ⓓ ':'')+p.name;chips.textContent=fmt(p.chips)
-   tag.append(name,chips)
    if(!room&&i&&p.cards.length){
      const hand=document.createElement('small');hand.textContent=p.cards.map(([r,s])=>r+s[0]).join(' ');tag.append(hand)
    }
    if(p.id===state.active&&p.id===(state.local?state.viewer:1)){const clock=document.createElement('small');clock.id='clock';tag.append(clock)}
-   $('hud').append(tag)
    const a=seatAngle(i,n)
    let [x,y]=room?room.project(Math.sin(a)*5,0,Math.cos(a)*2.54):[50+38*Math.sin(a),50+38*Math.cos(a)]
    if(!i){x=mobile?21:31;y=n>2?92:81}
@@ -48,7 +69,7 @@ function layout(){
    place(tag,x,y)
  })
  place($("bank"),room&&!state.local?72:50,room?35:26);$('bank').textContent='POT  '+fmt(state.pot)
- const b=$('bubble');b.textContent=state.speech;b.hidden=!state.speech
+ const b=$('bubble');if(b.textContent!==state.speech)b.textContent=state.speech;b.hidden=!state.speech
  place(b,mobile?81:72,Math.max(12,52*b.offsetHeight/$('view').clientHeight))
  countdown()
 }
@@ -56,7 +77,7 @@ function controls(){
  const l=state.legal
  $('match').textContent=l.check?'Check':l.call?'Call '+fmt(l.call_amount):'Call'
  for(const [id,allowed] of Object.entries({fold:l.fold,match:l.check||l.call,raise:l.raise,slider:l.raise,amount:l.raise,jam:l.all_in})){
-   $(id).disabled=locked||!allowed
+   $(id).disabled=!document.body.classList.contains('painted')||locked||!allowed
  }
 }
 function countdown(){
@@ -67,8 +88,10 @@ function countdown(){
 }
 function render(g){
  const changed=state?.token!==g.token
+ const refresh=changed||state?.speech!==g.speech
+ document.body.classList.toggle('reduced',!!g.reduced)
  document.body.classList.toggle('local',!!g.local)
- document.querySelector('footer').hidden=!!g.local&&!g.viewer
+ document.querySelector('footer').classList.toggle('private',!!g.local&&!g.viewer)
  state=g;end=performance.now()+g.seconds*1000
  if(changed){
    locked=false
@@ -77,8 +100,14 @@ function render(g){
      el.max=g.legal.max_raise_total||0;el.value=el.min
    }
  }
- room?.set(g);layout();controls()
- $('view').style.visibility='visible'
+ if(!booted){
+   booted=true
+   measure()
+   requestAnimationFrame(()=>requestAnimationFrame(boot))
+ }
+ room?.set(g)
+ if(refresh)layout()
+ controls()
 }
 $('slider').oninput=()=>{$('amount').value=$('slider').value}
 $('amount').oninput=()=>{$('slider').value=$('amount').value}
@@ -86,7 +115,10 @@ function act(move){
  if(locked||state.active!==(state.local?state.viewer:1)||!state.legal[move])return
  if(move==='raise'&&(!$('amount').value||!$('amount').reportValidity()))return
  locked=true;controls()
- if(state.local)$('view').style.visibility='hidden'
+ if(state.local){
+   room?.conceal()
+   $('flat').replaceChildren()
+ }
  const value={token:state.token,move,total:+$('amount').value}
  if(window.previewAction)window.previewAction(value)
  else send('setComponentValue',{value,dataType:'json'})
@@ -96,7 +128,12 @@ $('match').onclick=()=>act(state.legal.check?'check':'call')
 $('raise').onclick=()=>act('raise')
 $('jam').onclick=()=>act('all_in')
 setInterval(countdown,250)
-new ResizeObserver(()=>{room?.resize();layout();send('setFrameHeight',{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)})}).observe(document.querySelector('main'))
+let lastWidth=0
+new ResizeObserver(([entry])=>{
+ const w=entry.contentRect.width
+ if(w>0&&w!==lastWidth){lastWidth=w;room?.resize();layout()}
+ measure()
+}).observe(document.querySelector('main'))
 window.addEventListener('message',e=>{
  if(e.source===parent&&e.data?.type==='streamlit:render'&&e.data.args?.game)render(e.data.args.game)
 })

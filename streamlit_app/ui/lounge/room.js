@@ -31,7 +31,7 @@ function seatAngle(i,n){
  // Preserve the primary opponent directly across from the human.
  return Math.PI*([[],[],[0,1],[0,1,1.5],[0,1,.5,1.5],[0,1,.36,.68,1.5],[0,1,.34,.66,1.34,1.66]][n][i])
 }
-function createRoom(canvas,fail){
+function createRoom(canvas,fail,painted){
  const T=THREE, world=new T.Scene(), cam=new T.OrthographicCamera(-7,7,3.8,-3.8,.1,60)
  const gl=new T.WebGLRenderer({canvas,antialias:false,alpha:false})
  const ctx=gl.getContext(),ext=ctx.getExtension('WEBGL_debug_renderer_info')
@@ -107,7 +107,19 @@ function createRoom(canvas,fail){
  world.add(focus.target)
  const felt=tex(1536,896,(c,w,h)=>{
    c.fillStyle='#063731';c.fillRect(0,0,w,h);glow(c,w/2,h/2,790,'#25786b')
-   for(let i=0;i<80000;i++){c.fillStyle=rnd()<.5?'#ffffff12':'#00000022';c.fillRect(rnd()*w,rnd()*h,1,2)}
+   // Tile a small grain sample rather than drawing 80,000 separate paths.
+   const tile=document.createElement('canvas')
+   tile.width=tile.height=256
+   const tc=tile.getContext('2d'),noise=tc.createImageData(256,256)
+   for(let i=0;i<3900;i++){
+     const light=rnd()<.5,pixel=Math.floor(rnd()*65280)*4
+     for(const j of [pixel,pixel+1024]){
+       noise.data[j]=noise.data[j+1]=noise.data[j+2]=light?255:0
+       noise.data[j+3]=light?18:34
+     }
+   }
+   tc.putImageData(noise,0,0)
+   c.fillStyle=c.createPattern(tile,'repeat');c.fillRect(0,0,w,h)
    c.strokeStyle='#d4bd7866';c.lineWidth=3
    for(const k of [.74,.755,.97]){c.beginPath();c.ellipse(w/2,h/2,w*k/2,h*k/2,0,0,7);c.stroke()}
    c.fillStyle='#efe0a557';c.font='bold 30px Georgia';c.textAlign='center';c.fillText('A  S  H  W  I  N  G',768,638)
@@ -165,7 +177,7 @@ function createRoom(canvas,fail){
  chair(0,-3.91,0)
  const actor=group(world,0,-2.12,-4.09)
  actor.scale.setScalar(5.02)
- let skull
+ let skull,firstFrame=true,opening=0
  async function loadAshwing(){
    const response=await fetch(window.ashwingSource||'Ashwing.glb')
    if(!response.ok)throw Error('Actor unavailable')
@@ -178,6 +190,7 @@ function createRoom(canvas,fail){
    }
    body.setIndex(keep)
    skull=figure.getObjectByName('Head')
+   if(gl.getContext().isContextLost())return
    actor.add(figure)
    dirty=true
  }
@@ -209,19 +222,22 @@ function createRoom(canvas,fail){
  flying.forEach(g=>g.visible=false)
  let game,positions=[],target=new T.Vector3(),reduce=false,dirty=true
  function set(g){
-   if(game?.token===g.token){reduce=g.reduced||matchMedia('(prefers-reduced-motion: reduce)').matches;dirty=true;return}
+   if(game?.token===g.token){
+     const next=g.reduced||matchMedia('(prefers-reduced-motion: reduce)').matches
+     if(next!==reduce){reduce=next;dirty=true}
+     return
+   }
    const old=game;game=g;reduce=g.reduced||matchMedia('(prefers-reduced-motion: reduce)').matches
    const now=performance.now(),n=g.players.length
+   const dealAt=now+(old&&old.hand!==g.hand?320:0)
+   if(!old)opening=now
    positions=g.players.map((p,i)=>{
      const a=seatAngle(i,n)
      return [Math.abs(Math.sin(a))<.001?0:Math.sin(a)*5,Math.cos(a)*2.54]
    })
-   if(g.local){
-     gl.clear()
-     for(const o of cards.values())world.remove(o.root)
-     cards.clear()
-     flights.length=0
-     flying.forEach(o=>o.visible=false)
+   if(g.local && old){
+     // Never leave a prior seat's face visible during a fold or seat rotation.
+     conceal()
    }
    if(!old){
      if(!g.local)loadAshwing().catch(e=>{console.warn(e);fail()})
@@ -240,10 +256,11 @@ function createRoom(canvas,fail){
        mesh(pivot,plane,paper(null),0,0,-.012).rotation.y=Math.PI
        box(pivot,ivory,0,0,0,.953,1.34,.021)
        pivot.scale.setScalar(size);root.rotation.order='YXZ';root.rotation.y=angle
-       obj={root,pivot,face,x,z,start:now+delay,flip:now+delay+185,up:!!value}
+       obj={root,pivot,face,x,z,privateCard:!id.startsWith('board'),start:dealAt+delay,flip:dealAt+delay+185,up:!!value}
        cards.set(key,obj)
-     }else if(value&&!obj.up){
-       obj.face.material=paper(value);obj.up=true;obj.flip=now
+     }else{
+       obj.fold=0
+       if(value&&!obj.up){obj.face.material=paper(value);obj.up=true;obj.flip=now}
      }
    }
    g.board.forEach((v,i)=>deal('board'+i,v,(i-2)*.96,0,.87,0,85*i))
@@ -260,10 +277,25 @@ function createRoom(canvas,fail){
    pot.forEach((o,i)=>{o.visible=g.pot>i*30;o.scale.y=Math.min(2,.6+g.pot/300)})
    dirty=true
  }
+ function conceal(){
+   for(const o of cards.values()){
+     if(!o.privateCard)continue
+     o.up=false
+     o.face.material=paper(null)
+     o.pivot.rotation.y=Math.PI
+   }
+   dirty=true
+ }
+ let width=0,height=0,ratio=0,pendingSize=null
  function resize(){
-   gl.setPixelRatio(software?Math.min(1,800/canvas.clientWidth):Math.min(1.55,devicePixelRatio*1.28));gl.setSize(canvas.clientWidth,canvas.clientHeight,false)
-   const mobile=canvas.clientWidth<=650
-   cam.left=mobile?-5.8:-7;cam.right=-cam.left;cam.updateProjectionMatrix();dirty=true
+   const w=canvas.clientWidth,h=canvas.clientHeight
+   if(!w||!h)return
+   const scale=software?Math.min(1,800/w):Math.min(1.5,devicePixelRatio,Math.sqrt(1900000/(w*h)))
+   if(w===width&&h===height&&scale===ratio)return
+   width=w;height=h;ratio=scale
+   pendingSize=[w,h,scale]
+   cam.left=w<=650?-5.8:-7;cam.right=-cam.left;cam.updateProjectionMatrix()
+   dirty=true
  }
  function project(x,y,z){
    const a=new T.Vector3(x,y,z).project(cam)
@@ -271,19 +303,28 @@ function createRoom(canvas,fail){
  }
  const clamp=x=>Math.min(1,Math.max(0,x))
  const ease=x=>1-(1-clamp(x))**3
- let last=-100
+ let last=-100,deadline=0
  function tick(t){
    if(!canvas.isConnected||gl.getContext().isContextLost())return
    requestAnimationFrame(tick)
-   if(!game||document.hidden||(!dirty&&(reduce||t-last<(software?66:32))))return
+   if(!game||document.hidden||(!dirty&&(reduce||t<deadline-1)))return
+   // Keep a stable cadence even when a refresh arrives a fraction early.
+   const interval=1000/(software?30:60)
+   deadline=(Math.abs(t-deadline)<interval*.75?deadline:t)+interval
+   const dt=Math.max(0,Math.min(120,t-last))
    last=t;dirty=false
+   if(pendingSize){
+     // Resizing clears the backing buffer. Paint in the same callback.
+     gl.setDrawingBufferSize(...pendingSize)
+     pendingSize=null
+   }
    const time=reduce?0:t*.001
    actor.position.y=-2.12+.022*Math.sin(time*2)
    if(skull){
      skull.rotation.y=.16*Math.sin(time*.87)
      skull.rotation.x=-.39+.055*Math.sin(time*1.34)+(game.active===2&&!reduce?.085:0)
    }
-   focus.target.position.lerp(target,reduce?1:.16)
+   focus.target.position.lerp(target,reduce||firstFrame?1:1-Math.exp(-dt/165))
    pool.position.set(focus.target.position.x,.025,focus.target.position.z)
    pool.visible=!!game.active
    focus.position.x=focus.target.position.x*.8;focus.position.z=focus.target.position.z*.83
@@ -303,7 +344,14 @@ function createRoom(canvas,fail){
      if(u===1){o.visible=false;flights[i]=null}
    })
    gl.render(world,cam)
+   if(firstFrame&&(game.local||skull||performance.now()-opening>=1400)){
+     firstFrame=false
+     painted()
+   }else if(firstFrame&&reduce){
+     // Reduced motion has no continuous render loop while the model loads.
+     setTimeout(()=>{if(firstFrame)dirty=true},1450)
+   }
  }
  resize();requestAnimationFrame(tick)
- return {set,resize,project}
+ return {set,resize,project,conceal}
 }

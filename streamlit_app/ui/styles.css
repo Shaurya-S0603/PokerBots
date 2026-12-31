@@ -372,3 +372,20 @@ h2.lobby-section{font-size:clamp(1.6rem,3vw,2.5rem);padding:2rem 0 .45rem;letter
  .stApp:has(.st-key-room_lobby) .block-container{padding-top:3.8rem;}
  .st-key-room_lobby iframe{height:320px!important;}
 }
+
+/* Reserve the component footprint before Streamlit receives the first height. */
+[data-testid="stElementContainer"]:has(iframe[src*="ashwing_room"]) {
+  container-type: inline-size;
+  opacity: 1 !important;
+  transition: none !important;
+  background: #100d11;
+  border-radius: 18px;
+}
+iframe[src*="ashwing_room"] {
+  min-height: calc(53.7634cqw + 81px);
+  background: #100d11;
+  opacity: 1 !important;
+}
+@container (max-width: 652px) {
+  iframe[src*="ashwing_room"] { min-height: calc(86.9565cqw + 122px); }
+}
