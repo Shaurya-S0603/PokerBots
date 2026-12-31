@@ -33,16 +33,21 @@ function layout(){
    if(!room&&i&&p.cards.length){
      const hand=document.createElement('small');hand.textContent=p.cards.map(([r,s])=>r+s[0]).join(' ');tag.append(hand)
    }
-   if(p.id===state.active&&p.id===1){const clock=document.createElement('small');clock.id='clock';tag.append(clock)}
+   if(p.id===state.active&&p.id===(state.local?state.viewer:1)){const clock=document.createElement('small');clock.id='clock';tag.append(clock)}
    $('hud').append(tag)
    const a=seatAngle(i,n)
    let [x,y]=room?room.project(Math.sin(a)*5,0,Math.cos(a)*2.54):[50+38*Math.sin(a),50+38*Math.cos(a)]
    if(!i){x=mobile?21:31;y=n>2?92:81}
    else if(Math.abs(Math.sin(a))<.01){x=mobile?25:35;y=23}
    else {x=Math.max(12,Math.min(88,x));y+=Math.cos(a)>.01?16:-13}
+   if(n>6){
+     x=50+39*Math.sin(a);y=50+39*Math.cos(a)
+     if(!i){x=45;y=94}
+     if(i===n-1){x=17;y=86}
+   }
    place(tag,x,y)
  })
- place($("bank"),room?72:50,room?35:26);$('bank').textContent='POT  '+fmt(state.pot)
+ place($("bank"),room&&!state.local?72:50,room?35:26);$('bank').textContent='POT  '+fmt(state.pot)
  const b=$('bubble');b.textContent=state.speech;b.hidden=!state.speech
  place(b,mobile?81:72,Math.max(12,52*b.offsetHeight/$('view').clientHeight))
  countdown()
@@ -62,6 +67,8 @@ function countdown(){
 }
 function render(g){
  const changed=state?.token!==g.token
+ document.body.classList.toggle('local',!!g.local)
+ document.querySelector('footer').hidden=!!g.local&&!g.viewer
  state=g;end=performance.now()+g.seconds*1000
  if(changed){
    locked=false
@@ -71,13 +78,15 @@ function render(g){
    }
  }
  room?.set(g);layout();controls()
+ $('view').style.visibility='visible'
 }
 $('slider').oninput=()=>{$('amount').value=$('slider').value}
 $('amount').oninput=()=>{$('slider').value=$('amount').value}
 function act(move){
- if(locked||state.active!==1||!state.legal[move])return
+ if(locked||state.active!==(state.local?state.viewer:1)||!state.legal[move])return
  if(move==='raise'&&(!$('amount').value||!$('amount').reportValidity()))return
  locked=true;controls()
+ if(state.local)$('view').style.visibility='hidden'
  const value={token:state.token,move,total:+$('amount').value}
  if(window.previewAction)window.previewAction(value)
  else send('setComponentValue',{value,dataType:'json'})

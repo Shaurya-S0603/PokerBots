@@ -59,13 +59,11 @@ def _init_state():
     "flash": None,
     "turn_clock": None,
     "next_hand_clock": None,
-    "visible_board": None,
     "chat": [],
     "speech": None,
     "chat_counts": {},
     "chat_events": set(),
     "reduced_motion": False,
-    "use_room": False,
     "bot_error": None,
     "bot_pacing": "Quick",
     "bot_due": None,
@@ -176,14 +174,14 @@ def _log_action(action, player_id, before, *, timed_out=False):
     record = st.session_state.hand_records[before["hand_number"]]
   after = game.get_state()
   record_step(record, after, event)
-  if st.session_state.use_room and player_id != 1 and st.session_state.game_mode == ASHWING and not after["hand_over"]:
+  if player_id != 1 and st.session_state.game_mode == ASHWING and not after["hand_over"]:
     voices = {
       "call": ["I call. Show me the next card.", "Count me in.", "Same price, same dance.", "I'll see it.", "Curiosity wins."],
       "raise": ["Would I bluff here?", "Let's turn up the heat.", "A little more music.", "The price just went up.", "Care to find out?"],
       "check": ["Your move.", "Take the lead.", "A quiet beat.", "Check.", "What happens next?"],
       "all_in": ["Everything rides on this.", "All the way!", "Last dance.", "Full stack.", "One way to find out."],
     }
-    if action in voices:
+    if action in voices and not (before["phase"] == "preflop" and action == "call" and before["table_bet"] == before["big_blind"]):
       st.session_state.chat.append(voices[action][player_id-2])
   _say_hand_progress(event, before, after)
   st.session_state.last_actions[player_id] = action.replace("_", " ").capitalize()
@@ -386,35 +384,26 @@ def _finish_hand_if_needed(state):
 
 
 def _render_table(state):
-  shown = state
+  session = st.session_state
+  local = session.game_mode == LOCAL
   current = state["current_player"]
-  if not state["hand_over"] and current is not None:
-    if st.session_state.game_mode == ASHWING and current == 1:
-      shown = st.session_state.game.get_state(1)
-    if st.session_state.game_mode == LOCAL and st.session_state.revealed_player == current:
-      shown = st.session_state.game.get_state(current)
-  bot_ids = {p.player_id for p in st.session_state.game.players if p.player_id != 1} if st.session_state.game_mode == ASHWING else set()
-  hand = (st.session_state.game_id, state["hand_number"])
-  previous = st.session_state.visible_board
-  previous_count = previous[2] if previous and previous[:2] == hand else 0
-  st.session_state.visible_board = (*hand, len(state["board"]))
-  if bot_ids and st.session_state.use_room:
-    turn = _turn_id(state)
-    ready = current == 1 and not state["hand_over"]
-    legal = st.session_state.game.legal_actions(_player(1)) if ready else {}
-    clock = st.session_state.turn_clock
-    seconds = max(0, clock[1]-monotonic()) if clock and clock[0] == turn else TURN_SECONDS
-    payload = snapshot(st.session_state.game.get_state(1) if not state["hand_over"] else shown, st.session_state.player_names, turn, legal, seconds,
-                       _visible_speech(), st.session_state.reduced_motion)
-    event = room(game=payload, key=f"lounge_{hand[0]}", default=None)
-    if ready:
-      result = validate(event, payload["token"], legal, _player(1).current_bet)
-      if result:
-        _apply_action(result[0], _player(1), result[1])
-    return
-  markup = table_html(shown, st.session_state.player_names, st.session_state.last_actions, bot_ids,
-    reveal_board_from=previous_count, bot_line=_visible_speech() if bot_ids else "")
-  st.markdown(markup, unsafe_allow_html=True)
+  viewer = session.revealed_player if local else 1
+  if local and current != viewer:
+    viewer = None
+  ready = current is not None and current == viewer and not state["hand_over"]
+  turn = _turn_id(state)
+  legal = session.game.legal_actions(_player(current)) if ready else {}
+  clock = session.turn_clock
+  seconds = max(0, clock[1]-monotonic()) if clock and clock[0] == turn else TURN_SECONDS
+  shown = session.game.get_state(viewer) if viewer and not state["hand_over"] else state
+  payload = snapshot(shown, session.player_names, (*turn, viewer), legal, seconds,
+                     "" if local else _visible_speech(), session.reduced_motion, viewer, local)
+  event = room(game=payload, key=f"lounge_{session.game_id}", default=None)
+  if ready:
+    player = _player(current)
+    result = validate(event, payload["token"], legal, player.current_bet)
+    if result:
+      _apply_action(result[0], player, result[1])
 
 
 def _render_actions(state):
@@ -712,7 +701,6 @@ def _render_setup():
     big = big_column.number_input("Big blind", min_value=2, max_value=1000000, value=10, step=1)
     st.subheader("Player names", anchor=False)
     if vs_ashwing:
-      lounge_choice = st.toggle("3D lounge", value=st.session_state.use_room)
       human = st.text_input("Your name", value="You", max_chars=24)
       bots = ["Ashwing"] if count == 2 else [f"Ashwing {i}" for i in range(1, count)]
       names = [human, *bots]
@@ -727,7 +715,6 @@ def _render_setup():
       elif len({value.casefold() for value in clean}) != len(clean) or any(not value for value in clean):
         st.error("Enter a distinct, nonempty name for each player.")
       else:
-        st.session_state.use_room = vs_ashwing and lounge_choice
         st.session_state.update(screen="dealing", deal_ready_at=None,
           pending_table=(count, int(chips), int(small), int(big), mode, clean))
         st.rerun()
@@ -738,8 +725,6 @@ def _render_sidebar():
     st.subheader("Table settings")
     st.checkbox("Reduce animations", key="reduced_motion")
     if st.session_state.game_mode == ASHWING:
-      st.checkbox("3D lounge", value=st.session_state.use_room, key="table_room",
-        on_change=lambda: st.session_state.update(use_room=st.session_state.table_room))
       st.selectbox("Bot pace", list(BOT_PACING),
         index=list(BOT_PACING).index(st.session_state.bot_pacing), key="bot_pace_control",
         on_change=lambda: st.session_state.update(bot_pacing=st.session_state.bot_pace_control))
@@ -844,8 +829,9 @@ def main():
   _render_table(state)
   with st.container(key="table_controls"):
     status = st.container()
-    if (st.session_state.game_mode == ASHWING and st.session_state.use_room
-        and not state["hand_over"] and state["current_player"] == 1):
+    if (not state["hand_over"] and state["current_player"] is not None and
+        not _bot_to_act(state) and (st.session_state.game_mode == ASHWING or
+        st.session_state.revealed_player == state["current_player"])):
       with st.expander("Standard betting controls"):
         ready_turn = _render_actions(state)
     else:

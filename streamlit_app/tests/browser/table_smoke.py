@@ -45,7 +45,7 @@ def watch_turn_starts(page):
         const turn = timer.dataset.turnClock;
         if (Object.hasOwn(window.turnStarts, turn)) return;
         const buttons = [...document.querySelectorAll(".st-key-move_buttons button")]
-          .filter(button => !button.disabled && button.getClientRects().length)
+          .filter(button => !button.disabled)
           .map(button => button.textContent.trim());
         window.turnStarts[turn] = buttons.includes("Fold") &&
           buttons.some(label => label === "Check" || label.startsWith("Call "));
@@ -75,24 +75,17 @@ def check_table(browser, width):
   page.get_by_role("button", name="Deal the first hand").click()
   expect(page.get_by_text("Dealing you in…", exact=True)).to_be_visible()
   page.get_by_role("button", name="Reveal my cards").click()
-  expect(page.get_by_role("group", name="Your private hole cards")).to_be_visible()
+  table = page.frame_locator('iframe[src*="ashwing_room"]')
+  expect(table.locator("#match")).to_be_enabled()
+  expect(table.locator(".tag")).to_have_count(2)
   expect(page.get_by_role("timer")).to_be_visible()
-  pot_button = page.get_by_role("button", name="Pot 30", exact=True).bounding_box()
-  assert pot_button["y"] + pot_button["height"] <= height, pot_button
-  clock_bar = page.locator(".room-clock > div").bounding_box()
-  assert pot_button["y"] - (clock_bar["y"] + clock_bar["height"]) >= 8
-  if width >= 800:
-    fold_button = page.get_by_role("button", name="Fold", exact=True).bounding_box()
-    assert abs(fold_button["y"] - pot_button["y"]) < 5
-
-  stage = page.locator(".table-stage").bounding_box()
-  board = page.get_by_role("group", name="Community cards").bounding_box()
-  assert board["x"] >= stage["x"] and board["x"] + board["width"] <= stage["x"] + stage["width"]
+  expect(page.get_by_text("3D lounge", exact=True)).to_have_count(0)
   assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-  page.get_by_role("button", name="Pot 30", exact=True).click()
-  expect(page.get_by_role("group", name="Your private hole cards")).to_have_count(0)
+  table.locator("#amount").fill("30")
+  table.locator("#raise").click()
+  expect(table.locator("footer")).to_be_hidden()
   page.get_by_role("button", name="Reveal my cards").click()
-  page.get_by_role("button", name="Fold", exact=True).click()
+  table.locator("#fold").click()
   expect(page.get_by_role("button", name="Next hand", exact=True)).to_have_count(0)
   expect(page.get_by_role("heading", name="Preflop Hand 2")).to_be_visible(timeout=5000)
   page.get_by_role("button", name="History", exact=True).click()
@@ -128,24 +121,13 @@ def check_paced_bot(browser, width, count):
   expect(page.get_by_role("button", name="History", exact=True)).to_be_visible()
   expect(page.get_by_role("button", name="Bot logs", exact=True)).to_have_count(0)
   label = "Ashwing" if count == 2 else "Ashwing 1"
-  expect(page.get_by_role("article", name=label, exact=False).first).to_be_visible()
-  avatar = page.locator(".seat .ashwing-avatar").first
-  expect(avatar).to_be_visible()
-  assert avatar.evaluate("(img) => img.complete && img.naturalWidth === 192")
-  speech = page.get_by_role("status", name="Ashwing speaks")
-  expect(speech).to_contain_text("Sin of Pride, first of his name.")
-  if width < 500:
-    pot_button = page.get_by_role("button", name="Pot 30", exact=True).bounding_box()
-    assert pot_button["y"] + pot_button["height"] <= 740
-  elif count == 2:
-    expect(page.locator(".seat__identity .room-speech__bubble")).to_be_visible()
-    assert speech.bounding_box()["x"] > avatar.bounding_box()["x"]
+  table = page.frame_locator('iframe[src*="ashwing_room"]')
+  expect(table.locator(".tag")).to_have_count(count)
+  expect(table.locator("#bubble")).to_contain_text("Sin of Pride, first of his name.")
+  expect(table.locator("#match")).to_be_enabled()
   expect(page.get_by_role("timer")).to_be_visible()
   assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-  if count == 2:
-    page.get_by_role("button", name="Call 5", exact=True).click()
-  else:
-    page.get_by_role("button", name="Fold", exact=True).click()
+  table.locator("#match" if count == 2 else "#fold").click()
   page.get_by_text("Hand action log", exact=True).click()
   expect(page.locator(".room-events").get_by_text(label, exact=False).first).to_be_visible(timeout=15000)
   assert_turn_starts(page)
@@ -158,10 +140,10 @@ def check_long_table(browser):
   page.goto(URL)
   page.get_by_role("button", name="Pass-and-play", exact=True).click()
   page.get_by_role("button", name="Deal the first hand").click()
-  fold = page.get_by_role("button", name="Fold", exact=True)
+  fold = page.frame_locator('iframe[src*="ashwing_room"]').locator("#fold")
   for hand in range(1, 18):
     expect(page.get_by_role("heading", name=f"Preflop Hand {hand}", exact=True)).to_be_visible()
-    expect(fold).to_have_count(0)
+    expect(fold).to_be_hidden()
     page.get_by_role("button", name="Reveal my cards").click()
     expect(fold).to_be_visible()
     expect(fold).to_be_enabled()

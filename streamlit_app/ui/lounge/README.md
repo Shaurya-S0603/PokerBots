@@ -1,6 +1,6 @@
 # Ashwing · Sculpted lounge
 
-Select Play Ashwing, enable 3D lounge and deal. Table settings can restore the classic view at any time. Pass-and-play retains its private reveal workflow.
+All live games open in the 3D lounge. Pass-and-play rotates the active player to the front and conceals cards between turns. Only devices without WebGL use an automatic compatibility view. History uses read-only snapshots.
 
 Ashwing.glb includes the supplied armour and cape, plus a separate sculpted head with procedural eyes, eyelids, lips, hair, horns and collar. The model has no portrait texture on the face. The actor uses an independent neck pivot for idle glances. The compact WebGL fallback uses portrait.webp. The loader targets this asset's indexed geometry layout.
 

@@ -27,6 +27,7 @@ async function loadActor(bytes){
 }
 // Midnight Room. All surfaces are generated once per component instance.
 function seatAngle(i,n){
+ if(n>6)return i*2*Math.PI/n
  // Preserve the primary opponent directly across from the human.
  return Math.PI*([[],[],[0,1],[0,1,1.5],[0,1,.5,1.5],[0,1,.36,.68,1.5],[0,1,.34,.66,1.34,1.66]][n][i])
 }
@@ -180,7 +181,7 @@ function createRoom(canvas,fail){
    actor.add(figure)
    dirty=true
  }
- loadAshwing().catch(e=>{console.warn(e);fail()})
+
  const materials=new Map()
  function paper(card){
    const key=String(card)
@@ -215,7 +216,15 @@ function createRoom(canvas,fail){
      const a=seatAngle(i,n)
      return [Math.abs(Math.sin(a))<.001?0:Math.sin(a)*5,Math.cos(a)*2.54]
    })
+   if(g.local){
+     gl.clear()
+     for(const o of cards.values())world.remove(o.root)
+     cards.clear()
+     flights.length=0
+     flying.forEach(o=>o.visible=false)
+   }
    if(!old){
+     if(!g.local)loadAshwing().catch(e=>{console.warn(e);fail()})
      positions.forEach(([x,z],i)=>{
        if(i&&Math.abs(x)>1&&Math.abs(z)>1)seatGroups.push(chair(x*1.31,z*1.56,seatAngle(i,n)+Math.PI))
        stacks.push([0,1,2].map(j=>pile(world,x*.8+(x?0:(i?-1:1)*(1.49+j*.42)),z*.83+(x?(j-1)*.42:0),j,4+j*2)))
@@ -243,7 +252,7 @@ function createRoom(canvas,fail){
      if(p.id===g.active)target.set(x,0,z)
      stacks[i].forEach((o,j)=>{o.visible=p.chips>j*150;o.scale.y=.42+Math.min(1,p.chips/1300)})
      if(!p.out)for(const s of [-1,1])deal(i+'-'+s,p.cards[(s+1)/2],x+s*(i?.33:.44),z,i?(n>2?.55:.72):1.05,-s*.12,75*(2*i+s+1))
-     if(old?.hand===g.hand&&old.players[i].spent<p.spent){
+     if(!g.local&&old?.hand===g.hand&&old.players[i].spent<p.spent){
        flights[i]={x,z,start:now};flying[i].visible=true
      }
    })

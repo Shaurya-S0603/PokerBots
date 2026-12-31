@@ -40,7 +40,7 @@ def test_mode_selection_opens_setup_and_deals_only_after_loading():
   assert app.session_state.game.get_state()["big_blind"] == 20
   assert app.session_state.game.get_state()["small_blind"] == 10
   assert "Bot logs" not in {item.label for item in app.button}
-  assert any('class="seat__identity"><img class="ashwing-avatar"' in item.value for item in app.markdown)
+  assert not lounge(app)["local"] and lounge(app)["players"][1]["name"] == "Ashwing"
 
 
 def test_local_setup_switching_mode_and_validating_settings():
@@ -71,7 +71,7 @@ def test_pass_and_play_resume_hides_cards_and_reruns_do_not_pay_twice():
   first_fold_key = button(app, "Fold").key
   button(app, "Leave game").click().run()
   button(app, "Resume current game").click().run()
-  assert all("Your private hole cards" not in item.value for item in app.markdown)
+  assert all(not seat["cards"] for seat in lounge(app)["players"])
   button(app, "Reveal my cards").click().run()
   button(app, "Fold").click().run()
 
@@ -186,25 +186,26 @@ def test_expired_free_action_checks_and_ashwing_chat_survives_reruns():
   app.run()
   assert [event["action"] for event in app.session_state.history] == ["call", "check"]
   assert app.session_state.game.phase == "flop"
-  assert sum(item.value.count('play-card--reveal"') for item in app.markdown) == 3
+  board = lounge(app)["board"]
+  assert len(board) == 3
   app.run()
-  assert all('play-card--reveal"' not in item.value for item in app.markdown)
+  assert lounge(app)["board"] == board
   button(app, "Leave game").click().run()
   button(app, "Play Ashwing").click().run()
   deal(app)
   first_line = list(app.session_state.chat)
-  assert any('room-speech--seat' in item.value and first_line[0] in item.value for item in app.markdown)
+  assert lounge(app)["speech"] == first_line[0]
   app.run()
   assert len(first_line) == 1 and app.session_state.chat == first_line
   app.session_state.speech = (0, float("inf"))
   button(app, "Fold").click().run()
   assert len(app.session_state.chat) == 2
-  assert any('room-speech--seat' in item.value and first_line[0] in item.value for item in app.markdown)
-  assert all(app.session_state.chat[-1] not in item.value for item in app.markdown if 'room-speech--seat' in item.value)
+  assert lounge(app)["speech"] == first_line[0]
+  assert lounge(app)["speech"] != app.session_state.chat[-1]
   index, _ = app.session_state.speech
   app.session_state.speech = (index, 0)
   app.run()
-  assert any('room-speech--seat' in item.value and app.session_state.chat[-1] in item.value for item in app.markdown)
+  assert lounge(app)["speech"] == app.session_state.chat[-1]
 
 
 def test_ashwing_transcript_follows_a_hand_through_showdown(monkeypatch):
@@ -226,7 +227,7 @@ def test_ashwing_transcript_follows_a_hand_through_showdown(monkeypatch):
   lines = json.loads((APP_PATH.parent / "ui" / "ashwing_banter.json").read_text(encoding="utf-8"))
   scene = list(app.session_state.chat)
   expected = ["start", "human_raise", "flop", "turn", "river", "showdown"]
-  assert scene[:-1] == [lines[event][0] for event in expected]
+  assert [x for x in scene[:-1] if x not in ("I call. Show me the next card.", "Your move.")] == [lines[event][0] for event in expected]
   assert scene[-1] in [lines[event][0] for event in ("win", "loss", "split")]
   assert not app.exception
   app.run()
@@ -240,7 +241,7 @@ def test_ashwing_transcript_follows_a_hand_through_showdown(monkeypatch):
   app.session_state.speech = (0, 0)
   app.run()
   assert app.session_state.speech[0] == len(app.session_state.chat) - 1
-  assert any('room-speech--seat' in item.value and lines["new_hand"][0] in item.value for item in app.markdown)
+  assert lounge(app)["speech"] == lines["new_hand"][0]
 
 
 def test_ashwing_records_public_river_call_once_after_settlement(monkeypatch):
@@ -315,3 +316,24 @@ def test_clock_waits_for_legal_betting_controls(monkeypatch):
   assert not button(app, "Fold").disabled
   assert not button(app, "Call 5").disabled
   assert app.session_state.turn_clock[0][1] == 1
+
+def lounge(app):
+  assert not any(w.label == "3D lounge" for w in [*app.toggle, *app.checkbox])
+  component, = app.get("component_instance")
+  return json.loads(component.proto.json_args)["game"]
+
+
+def test_private_lounge_handoff():
+  app = AppTest.from_file(str(APP_PATH)).run()
+  button(app, "Pass-and-play").click().run()
+  deal(app)
+  for label in ["Call 5", "Check"]:
+    hidden = lounge(app)
+    assert hidden["local"] and not hidden["legal"]
+    assert not any(p["cards"] for p in hidden["players"])
+    button(app, "Reveal my cards").click().run()
+    shown = lounge(app)
+    assert shown["viewer"] == shown["players"][0]["id"] == shown["active"]
+    assert len(shown["players"][0]["cards"]) == 2
+    assert all(not p["cards"] for p in shown["players"][1:])
+    button(app, label).click().run()
