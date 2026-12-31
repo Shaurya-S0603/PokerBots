@@ -13,7 +13,7 @@ from ashwing_policy import decide
 from poker_engine import start_game
 from pokerbots_sdk.river_calls import RiverCallHistory, RiverCallProfile
 from pokerbots_sdk.v4_history import PublicHistory
-from ui.bridge import snapshot, validate
+from ui.live_table import snapshot, validate
 from ui.render import AVATAR_DATA, card_html, table_html
 from ui.replay import export_history, record_step, start_record
 from ui.session import action_event, new_stats, settle_stats

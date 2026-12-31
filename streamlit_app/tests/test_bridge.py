@@ -1,4 +1,4 @@
-from ui.bridge import snapshot, validate
+from ui.live_table import snapshot, validate
 
 def test_payload_redacts_private_opponent_and_omits_engine_history():
     seat = dict(stack=100, total_bet=5, folded=False, in_hand=True)
